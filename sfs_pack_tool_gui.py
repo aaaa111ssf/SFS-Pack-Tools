@@ -733,6 +733,171 @@ class Dialog(QDialog):
         return btn
 
 
+class StripScriptDialog(Dialog):
+    """全屏弹窗：勾选要摘掉的脚本组件，右侧实时显示后果。"""
+
+    def __init__(self, parent, items, t, target):
+        super().__init__(parent, t("strip_title"), width=1100)
+        self._t = t
+        self._target = target
+        self._items = list(items)
+        self.setMinimumHeight(700)
+
+        hint = QLabel(t("strip_hint"), self.panel)
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        self.body.addWidget(hint)
+
+        columns = QHBoxLayout()
+        columns.setSpacing(14)
+
+        left = QVBoxLayout()
+        left.setSpacing(6)
+        left_title = QLabel(t("strip_list_title"), self.panel)
+        left_title.setStyleSheet(f"color: {TEXT_C}; font-size: 13px;")
+        left.addWidget(left_title)
+        self.list_widget = QListWidget(self.panel)
+        self.list_widget.setMinimumWidth(520)
+        self.list_widget.setStyleSheet(
+            f"QListWidget{{background:{BG_CARD_BACK}; border:1px solid {BORDER};"
+            f"border-radius:10px; color:{TEXT_C}; padding:6px;}}"
+            f"QListWidget::item{{padding:6px 4px;}}"
+            f"QListWidget::item:selected{{background:{BG_CARD_FORE}; color:{TEXT_A};}}")
+        self.list_widget.currentItemChanged.connect(self._on_current_changed)
+        self.list_widget.itemChanged.connect(self._on_item_changed)
+        left.addWidget(self.list_widget, 1)
+
+        manual_row = QHBoxLayout()
+        manual_row.setSpacing(8)
+        self.manual_edit = CapsuleEdit(self.panel, t("strip_manual_placeholder"))
+        self.manual_edit.setMinimumHeight(42)
+        manual_row.addWidget(self.manual_edit, 1)
+        add_btn = Btn(t("strip_manual_add"), self.panel, kind=Btn.KIND_GHOST, height=36)
+        add_btn.clicked.connect(self._add_manual)
+        manual_row.addWidget(add_btn)
+        left.addLayout(manual_row)
+
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        right_title = QLabel(t("strip_consequence_title"), self.panel)
+        right_title.setStyleSheet(f"color: {TEXT_C}; font-size: 13px;")
+        right.addWidget(right_title)
+        self.consequence = QLabel(t("strip_pick_hint"), self.panel)
+        self.consequence.setWordWrap(True)
+        self.consequence.setAlignment(Qt.AlignTop)
+        self.consequence.setStyleSheet(
+            f"color: {TEXT_C}; font-size: 13px; line-height: 160%;"
+            f"background:{BG_CARD_BACK}; border:1px solid {BORDER};"
+            "border-radius:10px; padding:12px;")
+        right.addWidget(self.consequence, 1)
+
+        columns.addLayout(left, 3)
+        columns.addLayout(right, 2)
+        self.body.addLayout(columns, 1)
+
+        select_all = Btn(t("strip_select_all"), self.panel, kind=Btn.KIND_GHOST, height=34)
+        select_all.clicked.connect(lambda: self._set_all(True))
+        self.footer.insertWidget(0, select_all)
+        select_none = Btn(t("strip_select_none"), self.panel, kind=Btn.KIND_GHOST, height=34)
+        select_none.clicked.connect(lambda: self._set_all(False))
+        self.footer.insertWidget(1, select_none)
+        self.add_button(t("strip_cancel"), self.reject, kind=Btn.KIND_NORMAL)
+        self.add_button(t("strip_run"), self._accept_selected, kind=Btn.KIND_DANGER)
+
+        self._reload_list()
+
+    def _reload_list(self) -> None:
+        """按当前条目重建列表，默认不勾选。"""
+        self.list_widget.blockSignals(True)
+        self.list_widget.clear()
+        for entry in self._items:
+            self._add_row(entry)
+        self.list_widget.blockSignals(False)
+        if self.list_widget.count():
+            self.list_widget.setCurrentRow(0)
+
+    def _add_row(self, entry: dict) -> None:
+        """加一行可勾选的组件。"""
+        label = entry.get("label") or entry.get("key", "")
+        count = entry.get("count") or 0
+        plats = "/".join(entry.get("platforms") or [])
+        text = f"{label}    ×{count}"
+        if plats:
+            text += f"    {plats}"
+        item = QListWidgetItem(text)
+        item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+        item.setCheckState(Qt.Unchecked)
+        item.setData(Qt.UserRole, entry.get("key") or label)
+        self.list_widget.addItem(item)
+
+    def _add_manual(self) -> None:
+        """手动补一个类名（Toolkit 里有、但游戏里没有的情况只能手填）。"""
+        name = self.manual_edit.text().strip()
+        if not name:
+            return
+        for entry in self._items:
+            if entry.get("key") == name:
+                self.manual_edit.setText("")
+                return
+        entry = {"key": name, "label": name, "kind": "manual", "count": 0, "platforms": []}
+        self._items.append(entry)
+        self.list_widget.blockSignals(True)
+        self._add_row(entry)
+        self.list_widget.blockSignals(False)
+        self.list_widget.setCurrentRow(self.list_widget.count() - 1)
+        self.list_widget.item(self.list_widget.count() - 1).setCheckState(Qt.Checked)
+        self.manual_edit.setText("")
+
+    def _on_item_changed(self, item) -> None:
+        """勾选变化时同步右侧说明。"""
+        if item is self.list_widget.currentItem():
+            self._on_current_changed(item)
+
+    def _on_current_changed(self, current, _previous=None) -> None:
+        """切换条目时刷新后果说明。"""
+        if current is None:
+            self.consequence.setText(self._t("strip_pick_hint"))
+            return
+        import sfs_pack_doctor as doctor
+        key = current.data(Qt.UserRole) or ""
+        body = doctor.consequence_for(key)
+        lines = [f"{self._t('strip_consequence_prefix')}{body}"]
+        entry = next((e for e in self._items if (e.get("key") or "") == key), None)
+        if entry and entry.get("where"):
+            lines.append("")
+            lines.append(self._t("strip_where_prefix") + "、".join(entry["where"][:8]))
+        current_cs = current.checkState()
+        lines.append("")
+        lines.append(self._t("strip_will_strip") if current_cs == Qt.Checked
+                     else self._t("strip_wont_strip"))
+        self.consequence.setText("\n".join(lines))
+
+    def _set_all(self, checked: bool) -> None:
+        """全选 / 全不选。"""
+        state = Qt.Checked if checked else Qt.Unchecked
+        self.list_widget.blockSignals(True)
+        for i in range(self.list_widget.count()):
+            self.list_widget.item(i).setCheckState(state)
+        self.list_widget.blockSignals(False)
+        self._on_current_changed(self.list_widget.currentItem())
+
+    def selected_keys(self) -> list[str]:
+        """取勾选中的类名。"""
+        keys = []
+        for i in range(self.list_widget.count()):
+            item = self.list_widget.item(i)
+            if item.checkState() == Qt.Checked:
+                keys.append(item.data(Qt.UserRole) or "")
+        return [k for k in keys if k]
+
+    def _accept_selected(self) -> None:
+        """没有勾选就提示，勾了就收下。"""
+        if not self.selected_keys():
+            MsgBox(self, self._t("strip_title"), self._t("strip_none_selected"), "warning").exec_modal()
+            return
+        self.accept()
+
+
 class MsgBox(Dialog):
     """统一的提示框，替代 tk 的 messagebox（系统弹窗在深色界面里太刺眼）。"""
 
@@ -1110,14 +1275,14 @@ class App(QMainWindow, LogicMixin):
 
         self._build_sidebar()
 
-        # 三页先放空占位，用到哪页才真建哪页：冷启动省掉两页的控件与图标
+        # 四页先放空占位，用到哪页才真建哪页：冷启动省掉几页的控件与图标
         self._built_pages = set()
-        for _ in range(3):
+        for _ in range(4):
             placeholder = QWidget()
             placeholder.setStyleSheet(f"background: {BG_WINDOW};")
             self.pages.addWidget(placeholder)
 
-        target = max(0, min(self._nav_index, 2))
+        target = max(0, min(self._nav_index, 3))
         self._ensure_page(target)
         self.pages.setCurrentIndex(target)
 
@@ -1150,6 +1315,7 @@ class App(QMainWindow, LogicMixin):
             ("restore", short(self.t("tab_restore")), "ic_fluent_arrow_download_16_filled"),
             ("translate", short(self.t("tab_translate")), "ic_fluent_text_font_16_filled"),
             ("strip", short(self.t("tab_strip")), "ic_fluent_cut_16_filled"),
+            ("repair", short(self.t("tab_repair")), "ic_fluent_broom_16_filled"),
         ]
         for index, (_key, text, icon_name) in enumerate(nav_specs):
             btn = QToolButton(self.sidebar)
@@ -1195,7 +1361,8 @@ class App(QMainWindow, LogicMixin):
         """第一次切到某页才真正建它（占位页原地换成真页）。"""
         if index in getattr(self, "_built_pages", set()):
             return
-        builders = {0: self._page_restore, 1: self._page_translate, 2: self._page_strip}
+        builders = {0: self._page_restore, 1: self._page_translate,
+                    2: self._page_strip, 3: self._page_repair}
         builder = builders.get(index)
         if builder is None:
             return
@@ -1466,6 +1633,179 @@ class App(QMainWindow, LogicMixin):
     def _sync_strip_edit(self, value):
         if hasattr(self, "strip_edit") and self.strip_edit.text() != value:
             self.strip_edit.setText(value)
+
+    # ---- ④ 修复（体检 + 安全修复）----
+    def _page_repair(self) -> QWidget:
+        """体检与安全修复：对象可以是 .pack，也可以是 Unity 工程目录。"""
+        page = self._page_container()
+        lay = page.layout()
+        lay.addLayout(self._page_header("tab_repair", "repair_hint"))
+
+        card = SectionCard(self.t("repair_frame"))
+        target_row = QHBoxLayout()
+        target_row.setSpacing(10)
+        self.repair_target_edit = CapsuleEdit(card, self.t("repair_target"))
+        self.repair_target_edit.setText(self.input_file or self.toolkit_dir_var.get().strip())
+        self.repair_target_edit.setMinimumHeight(46)
+        target_row.addWidget(self.repair_target_edit, 1)
+        pick_pack = Btn(self.t("repair_pick_pack"), card, kind=Btn.KIND_GHOST,
+                        icon_name="ic_fluent_folder_open_16_filled")
+        pick_pack.clicked.connect(self.pick_repair_pack)
+        target_row.addWidget(pick_pack)
+        pick_project = Btn(self.t("repair_pick_project"), card, kind=Btn.KIND_GHOST,
+                           icon_name="ic_fluent_folder_search_16_filled")
+        pick_project.clicked.connect(self.pick_repair_project)
+        target_row.addWidget(pick_project)
+        card.addLayout(target_row)
+
+        action_row = QHBoxLayout()
+        action_row.setSpacing(10)
+        doctor_btn = Btn(self.t("btn_doctor"), card, kind=Btn.KIND_NORMAL,
+                         icon_name="ic_fluent_pulse_16_filled")
+        doctor_btn.clicked.connect(self.start_doctor)
+        self._register_busy_button(doctor_btn)
+        action_row.addWidget(doctor_btn)
+        fix_btn = Btn(self.t("btn_fix"), card, kind=Btn.KIND_ACCENT, min_width=124,
+                      icon_name="ic_fluent_broom_16_filled")
+        fix_btn.clicked.connect(self.start_fix)
+        self._register_busy_button(fix_btn)
+        action_row.addWidget(fix_btn)
+        strip_btn = Btn(self.t("strip_btn"), card, kind=Btn.KIND_DANGER, min_width=150,
+                        icon_name="ic_fluent_subtract_circle_16_filled")
+        strip_btn.clicked.connect(self.start_strip_scripts)
+        self._register_busy_button(strip_btn)
+        action_row.addWidget(strip_btn)
+        action_row.addStretch(1)
+        card.addLayout(action_row)
+
+        note = QLabel(self.t("repair_note"), card)
+        note.setObjectName("hint")
+        note.setWordWrap(True)
+        card.addWidget(note)
+
+        lay.addWidget(card)
+        lay.addStretch(1)
+        return page
+
+    def pick_repair_pack(self) -> None:
+        """选一个 .pack 作为体检对象。"""
+        path, _ = QFileDialog.getOpenFileName(
+            self, self.t("select_pack"), "", "SFS Pack (*.pack);;所有文件 (*.*)")
+        if path and hasattr(self, "repair_target_edit"):
+            self.repair_target_edit.setText(path)
+
+    def pick_repair_project(self) -> None:
+        """选一个工程目录作为体检对象。"""
+        path = QFileDialog.getExistingDirectory(self, self.t("repair_pick_project"), "")
+        if path and hasattr(self, "repair_target_edit"):
+            self.repair_target_edit.setText(path)
+
+    def _repair_target(self) -> str:
+        """取体检目标；没填就给个提示并返回空串。"""
+        target = self.repair_target_edit.text().strip() if hasattr(self, "repair_target_edit") else ""
+        if not target:
+            MsgBox(self, self.t("tab_repair"), self.t("repair_need_target"), "warning").exec_modal()
+        return target
+
+    def start_doctor(self) -> None:
+        """只体检，不改任何文件。"""
+        target = self._repair_target()
+        if not target:
+            return
+        toolkit = self.toolkit_dir_var.get().strip()
+        self.run_async(lambda log: self._run_doctor(target, toolkit, log),
+                       task_key="progress_doctor")
+
+    def _run_doctor(self, target: str, toolkit: str, log) -> None:
+        """在后台线程里跑体检并写日志。"""
+        import sfs_pack_doctor as doctor
+        path = Path(target)
+        if not path.exists():
+            log(self.t("repair_need_target"))
+            return
+        rep = doctor.inspect_pack(path, toolkit) if path.is_file() else doctor.inspect_project(path, toolkit)
+        if not rep.get("ok"):
+            for item in rep["issues"]:
+                log(f"[体检] [!] {item['title']}")
+            return
+        log(self.t("repair_stat_target", kind=rep["kind"], path=rep["target"]))
+        for key, value in (rep.get("stats") or {}).items():
+            log(f"  {key}: {value}")
+        if not rep["issues"]:
+            log(self.t("repair_doctor_ok"))
+            return
+        errors = sum(1 for item in rep["issues"] if item["level"] == "error")
+        log(self.t("repair_doctor_found", n=len(rep["issues"]), errors=errors))
+        for item in rep["issues"]:
+            log(f"  [{item['level']}] {item['title']}")
+            for line in item["detail"]:
+                log(f"        - {line}")
+
+    def start_fix(self) -> None:
+        """安全修复：确认后执行，改动前自动备份。"""
+        target = self._repair_target()
+        if not target:
+            return
+        box = MsgBox(self, self.t("btn_fix"),
+                     self.t("repair_fix_confirm", path=target), "question", ask=True)
+        if not box.exec_modal():
+            return
+        self.run_async(lambda log: self._run_fix(target, log), task_key="progress_fix")
+
+    def _run_fix(self, target: str, log) -> None:
+        """在后台线程里跑安全修复。"""
+        import sfs_pack_doctor as doctor
+        toolkit = self.toolkit_dir_var.get().strip()
+        done, skipped = doctor.fix_safe(Path(target), toolkit)
+        for line in done:
+            log(f"[修复] {line}")
+        for line in skipped:
+            log(f"[修复] {self.t('repair_skipped')}{line}")
+        log(self.t("repair_fix_done") if done else self.t("repair_nothing"))
+
+    def start_strip_scripts(self) -> None:
+        """先扫出可摘的组件，再弹全屏选择框。"""
+        target = self._repair_target()
+        if not target:
+            return
+        toolkit = self.toolkit_dir_var.get().strip()
+        self.set_busy(True, self.t("progress_scan_scripts"))
+
+        def worker():
+            items: list = []
+            try:
+                import sfs_pack_doctor as doctor
+                items = doctor.find_unknown_components(Path(target), toolkit)
+            except Exception as exc:
+                self.log(self.t("processing_failed", error=exc))
+            finally:
+                self._ui(lambda: self._after_scan_scripts(target, items))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _after_scan_scripts(self, target: str, items: list) -> None:
+        """扫描结束：解锁界面并弹出选择框。"""
+        self.set_busy(False)
+        if not items:
+            self.log(self.t("strip_none_found"))
+        dialog = StripScriptDialog(self, items, self.t, target)
+        if dialog.exec_() != QDialog.Accepted:
+            return
+        keys = dialog.selected_keys()
+        if not keys:
+            return
+        self.run_async(lambda log: self._run_strip_scripts(target, keys, log),
+                       task_key="progress_strip_scripts")
+
+    def _run_strip_scripts(self, target: str, keys: list, log) -> None:
+        """按勾选结果摘除组件。"""
+        import sfs_pack_doctor as doctor
+        log(self.t("strip_running", names=", ".join(keys)))
+        done, errors = doctor.strip_unknown(Path(target), keys)
+        for line in done:
+            log(f"[摘除] {line}")
+        for line in errors:
+            log(f"[摘除] [!] {line}")
 
     # ---------------- 日志 ----------------
     def _clear_log(self) -> None:

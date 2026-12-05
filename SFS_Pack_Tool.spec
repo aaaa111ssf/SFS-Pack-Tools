@@ -16,6 +16,7 @@ hiddenimports = [
     "sfs_assembly_rename",      # 程序集内部名改写（多模组共存），纯标准库
     "sfs_pack_toolbox",         # 回滚/预览/版本探测/日志/增量/批量
     "sfs_unity_yaml",           # 稳健 UnityYAML 引用解析（替代脆弱正则）
+    "sfs_pack_doctor",          # 修复页：体检 + 安全修复（函数内 import）
     "UnityPy.resources",
     "UnityPy.UnityPyBoost",
 ] + collect_submodules("UnityPy") + collect_submodules("tpk_ar") \
