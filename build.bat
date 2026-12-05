@@ -20,13 +20,32 @@ if errorlevel 1 ( echo   解压失败！请确认 AssetRipper_win_x64-1.1.4.zip 存在 & p
 
 :deps
 echo [2/3] 检查打包依赖 ...
+python -c "import PyQt5" >nul 2>nul
+if errorlevel 1 (
+   echo   缺 PyQt5，请先执行：python -m pip install PyQt5==5.15.11
+   pause
+   exit /b 1
+)
+if not exist "siui\__init__.py" (
+   echo   缺内置 siui 目录（PyQt-SiliconUI，未发布到 PyPI）。
+   echo   获取方式：git clone https://github.com/ChinaIceF/PyQt-SiliconUI.git siui
+   echo   或从发布包解压 siui\ 到当前目录。
+   pause
+   exit /b 1
+)
+python -c "import UnityPy" >nul 2>nul
+if errorlevel 1 (
+   echo   缺 UnityPy，请先执行：python -m pip install UnityPy
+   pause
+   exit /b 1
+)
 python -m PyInstaller --version >nul 2>nul
-if not errorlevel 1 ( echo   PyInstaller 已安装，跳过联网下载 & goto :deps_ok )
+if not errorlevel 1 ( echo   打包依赖已就绪 & goto :deps_ok )
 echo   未检测到 PyInstaller，联网安装（如网络不通可手动装好后再运行）：
-python -m pip install --upgrade pyinstaller UnityPy
+python -m pip install --upgrade pyinstaller
 if errorlevel 1 (
    echo   联网安装失败。请先手动执行下面的命令再重跑：
-   echo   python -m pip install --upgrade pyinstaller UnityPy
+   echo   python -m pip install --upgrade pyinstaller
    pause
    exit /b 1
 )
