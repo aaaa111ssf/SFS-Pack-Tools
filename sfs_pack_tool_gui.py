@@ -2108,7 +2108,7 @@ class App(QMainWindow, LogicMixin):
                    "error").exec_modal()
             return
         input_path = Path(self.input_file)
-        stage_root = Path(tempfile.gettempdir()) / "SFS_Pack_Stage"
+        stage_root = Path(tempfile.mkdtemp(prefix="sfs_pack_stage_preview_"))
         export_dir = stage_root / f"{input_path.stem}_export"
         merge_dir = export_dir.with_name(f"{export_dir.name}_新增合并包")
 
@@ -2183,7 +2183,7 @@ class App(QMainWindow, LogicMixin):
         if not paths:
             return
         packs = [Path(p) for p in paths]
-        stage_root = Path(tempfile.gettempdir()) / "SFS_Pack_Stage"
+        stage_root = Path(tempfile.mkdtemp(prefix="sfs_pack_stage_batch_"))
 
         def _run(log):
             import sfs_pack_toolbox as toolbox
@@ -2250,8 +2250,7 @@ class App(QMainWindow, LogicMixin):
                    "warning").exec_modal()
             return
         input_path = Path(self.input_file).resolve()
-        stage_root = Path(tempfile.gettempdir()) / "SFS_Pack_Stage"
-        stage_root.mkdir(parents=True, exist_ok=True)
+        stage_root = Path(tempfile.mkdtemp(prefix="sfs_pack_stage_"))
         output_path = stage_root / f"{input_path.stem}_export"
         output = str(output_path)
         toolkit_dir = self.toolkit_dir_var.get().strip()

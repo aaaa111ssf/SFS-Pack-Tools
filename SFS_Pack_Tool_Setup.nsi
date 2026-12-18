@@ -18,7 +18,7 @@ Unicode true
 Name "${APPNAME} ${APPVERSION}"
 BrandingText "${APPNAME} ${APPVERSION} - ${PUBLISHER}"
 OutFile "dist\SFS_Pack_Tool_v2.3.6-PyQt_Setup.exe"
-InstallDir "D:\SFS_Pack_Tool"
+InstallDir "$LOCALAPPDATA\SFS Pack Tool"
 InstallDirRegKey HKCU "${REGKEY}" "InstallDir"
 RequestExecutionLevel user          ; 默认装 D 盘，不需要管理员；装到 Program Files 才需要
 SetCompressor /SOLID lzma
@@ -62,6 +62,11 @@ Section "程序本体 (必需)" SEC_MAIN
   CreateShortCut "$INSTDIR\${SHORTNAME}.lnk" "$INSTDIR\${EXENAME}" "" "$INSTDIR\${EXENAME}" 0
   WriteUninstaller "$INSTDIR\卸载.exe"
 
+  ; 安装标记，卸载时用来确认目录归本程序使用
+  FileOpen $0 "$INSTDIR\.sfs_pack_tool_install" w
+  FileWrite $0 "SFS Pack Tool ${APPVERSION}$\r$\n"
+  FileClose $0
+
   WriteRegStr HKCU "${REGKEY}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${REGKEY}" "Version" "${APPVERSION}"
 
@@ -99,7 +104,12 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${SHORTNAME}\卸载 ${SHORTNAME}.lnk"
   RMDir  "$SMPROGRAMS\${SHORTNAME}"
 
-  RMDir /r "$INSTDIR"
+  ; 只删本程序自己的文件，用户放进来的文件保留
+  Delete "$INSTDIR\${EXENAME}"
+  Delete "$INSTDIR\卸载.exe"
+  Delete "$INSTDIR\.sfs_pack_tool_install"
+  RMDir /r "$INSTDIR\_internal"
+  RMDir "$INSTDIR"
 
   DeleteRegKey HKCU "${UNINSTKEY}"
   DeleteRegKey HKCU "${REGKEY}"
